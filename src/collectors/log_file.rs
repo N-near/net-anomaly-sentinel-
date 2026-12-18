@@ -21,18 +21,32 @@ pub fn read_tail(path: &Path, max_bytes: u64) -> Result<String, LogFileError> {
     }
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
-    let offset = length.saturating_sub(max_bytes);
-    file.seek(SeekFrom::Start(offset))?;
-    let mut bytes = Vec::new();
-    file.take(max_bytes).read_to_end(&mut bytes)?;
-    if offset > 0 {
-        if let Some(newline) = bytes.iter().position(|byte| *byte == b'\n') {
-            bytes.drain(..=newline);
+    let start = length.saturating_sub(max_bytes);
+
+    let mut buf = Vec::new();
+
+    if start > 0 {
+        // Comprobar si el corte cae justo después de un '\n'
+        file.seek(SeekFrom::Start(start - 1))?;
+        let mut prev = [0u8; 1];
+        file.read_exact(&mut prev)?;
+
+        file.seek(SeekFrom::Start(start))?;
+        file.by_ref().take(max_bytes).read_to_end(&mut buf)?;
+        let text = String::from_utf8_lossy(&buf);
+
+        if prev[0] == b'\n' {
+            Ok(text.into_owned())
         } else {
-            bytes.clear();
+            match text.find('\n') {
+                Some(pos) => Ok(text[pos + 1..].to_owned()),
+                None => Ok(String::new()),
+            }
         }
+    } else {
+        file.by_ref().take(max_bytes).read_to_end(&mut buf)?;
+        Ok(String::from_utf8_lossy(&buf).into_owned())
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 pub fn parse_ssh_failed_line(line: &str) -> Option<SshFailedEvent> {
@@ -47,7 +61,9 @@ fn parse_ssh_failed_line_for_year(line: &str, year: i32) -> Option<SshFailedEven
     let _host = parts.next()?;
     let message = parts.next()?;
     let timestamp_text = format!("{month} {day:>2} {time}");
-    let timestamp = NaiveDateTime::parse_from_str(&format!("{year} {timestamp_text}"), "%Y %b %e %H:%M:%S").ok()?;
+    let timestamp =
+        NaiveDateTime::parse_from_str(&format!("{year} {timestamp_text}"), "%Y %b %e %H:%M:%S")
+            .ok()?;
     let message = message.split_once("sshd[")?.1.split_once("]: ")?.1;
     let rest = message.strip_prefix("Failed password for ")?;
     let rest = rest.strip_prefix("invalid user ").unwrap_or(rest);
@@ -61,7 +77,12 @@ fn parse_ssh_failed_line_for_year(line: &str, year: i32) -> Option<SshFailedEven
         return None;
     }
     let port = fields.next()?.parse().ok()?;
-    Some(SshFailedEvent { timestamp, user: user.to_owned(), source_ip, port })
+    Some(SshFailedEvent {
+        timestamp,
+        user: user.to_owned(),
+        source_ip,
+        port,
+    })
 }
 
 #[cfg(test)]
@@ -70,25 +91,37 @@ mod tests {
 
     #[test]
     fn parses_root_and_invalid_user() {
-        let root = parse_ssh_failed_line_for_year("Dec 18 19:40:22 host sshd[123]: Failed password for root from 192.168.1.50 port 51234 ssh2", 2026);
+        let root = parse_ssh_failed_line_for_year("Dec 18 19:40:22 host sshd[123]: Failed password for root from 192.0.2.50 port 51234 ssh2", 2026);
         assert_eq!(root.map(|event| event.user), Some("root".to_owned()));
-        let invalid = parse_ssh_failed_line_for_year("Dec 18 19:40:22 host sshd[123]: Failed password for invalid user admin from 192.168.1.50 port 51235 ssh2", 2026);
+        let invalid = parse_ssh_failed_line_for_year("Dec 18 19:40:22 host sshd[123]: Failed password for invalid user admin from 192.0.2.50 port 51235 ssh2", 2026);
         assert_eq!(invalid.map(|event| event.user), Some("admin".to_owned()));
     }
 
     #[test]
     fn parses_ipv6_and_ignores_bad_lines() {
-        let event = parse_ssh_failed_line_for_year("Dec 18 19:40:22 host sshd[1]: Failed password for root from 2001:db8::1 port 22 ssh2", 2026);
+        let event = parse_ssh_failed_line_for_year(
+            "Dec 18 19:40:22 host sshd[1]: Failed password for root from 2001:db8::1 port 22 ssh2",
+            2026,
+        );
         let expected_ip = "2001:db8::1".parse::<IpAddr>().ok();
-        assert_eq!(event.and_then(|event| event.source_ip.to_string().parse::<IpAddr>().ok()), expected_ip);
+        assert_eq!(
+            event.and_then(|event| event.source_ip.to_string().parse::<IpAddr>().ok()),
+            expected_ip
+        );
         assert!(parse_ssh_failed_line("Dec 18 19:40:22 host kernel: hello").is_none());
         assert!(parse_ssh_failed_line("not a valid log entry").is_none());
     }
 
     #[test]
     fn parses_timestamp_with_supplied_year() {
-        let event = parse_ssh_failed_line_for_year("Dec 18 19:40:22 host sshd[1]: Failed password for root from 127.0.0.1 port 22 ssh2", 2026);
-        assert_eq!(event.map(|event| event.timestamp.to_string()), Some("2026-12-18 19:40:22".to_owned()));
+        let event = parse_ssh_failed_line_for_year(
+            "Dec 18 19:40:22 host sshd[1]: Failed password for root from 127.0.0.1 port 22 ssh2",
+            2026,
+        );
+        assert_eq!(
+            event.map(|event| event.timestamp.to_string()),
+            Some("2026-12-18 19:40:22".to_owned())
+        );
     }
 
     #[test]
@@ -96,7 +129,10 @@ mod tests {
         let path = std::env::temp_dir().join(format!("nas-log-{}", std::process::id()));
         std::fs::write(&path, "line one\nline two\nline three\n")?;
         assert_eq!(read_tail(&path, 11)?, "line three\n");
-        assert!(matches!(read_tail(&path, 0), Err(LogFileError::ZeroMaxBytes)));
+        assert!(matches!(
+            read_tail(&path, 0),
+            Err(LogFileError::ZeroMaxBytes)
+        ));
         std::fs::remove_file(path)?;
         Ok(())
     }
