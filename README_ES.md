@@ -20,3 +20,14 @@ cargo run -- scan-log /var/log/messages --threshold 5 --window-sec 60 --json
 ## Roadmap
 
 Añadir colectores `ss` y `journalctl`, `ai_client` para Ollama, recomendaciones nftables validadas y notificador Waybar.
+
+## CI
+
+GitHub Actions se ejecuta en cada push a `main`, en pull requests hacia `main`
+y de forma manual (`workflow_dispatch`). Cada ejecución corre:
+
+- `cargo fmt -- --check`
+- `cargo clippy --locked --all-targets -- -D warnings`
+- `cargo test --locked`
+
+Los resultados están en la pestaña **Actions**.
