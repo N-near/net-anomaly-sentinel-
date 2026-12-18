@@ -1,0 +1,44 @@
+# Rust / Cargo
+/target/
+Cargo.lock.bak
+**/*.rs.bk
+*.pdb
+*.rlib
+*.rmeta
+
+# Binarios / builds locales
+/net-anomaly-sentinel
+/debug/
+/release/
+
+# Logs y capturas reales (opsec: nunca subir logs de la máquina)
+*.log
+!tests/fixtures/*.log
+logs/
+captures/
+*.pcap
+*.pcapng
+*.jsonl
+!tests/fixtures/*.jsonl
+
+# Secretos y configuración local
+.env
+.env.*
+*.secret
+secrets.toml
+config.local.toml
+
+# Temporales y editores
+*.tmp
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Salidas de pruebas locales
+/out/
+/tmp/
+/coverage/
