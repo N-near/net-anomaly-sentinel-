@@ -1,67 +1,127 @@
 # net-anomaly-sentinel
 
-A small, read-only CLI that scans the end of a classic syslog file for SSH password failures and groups bursts by source IP.
+![net-anomaly-sentinel mascot](assets/mascot.png)
 
-## Architecture
+```text
+███╗  █████╗ ███╗   ██╗ ██████╗ ███╗   ███╗ █████╗ ██╗  ██╗   ▄
+████╗██╔══██╗████╗  ██║██╔═══██╗████╗ ████║██╔══██╗██║  ██║  ╱│╲
+██╔████╔╝██║██╔██╗ ██║██║   ██║██╔████╔██║███████║███████║   │
+██║╚██╔╝ ██║██║╚██╗██║██║   ██║██║╚██╔╝██║██╔══██║██╔══██║  ╎
+██║ ╚═╝  ██║██║ ╚████║╚██████╔╝██║ ╚═╝ ██║██║  ██║██║  ██║  ░
+╚═╝      ╚═╝╚═╝  ╚═══╝ ╚═════╝ ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝
+```
 
-- `collectors/log_file.rs`: bounded tail reading and manual `sshd` line parsing.
-- `rules/ssh_bruteforce.rs`: deterministic sliding-window rule.
-- `model.rs` and `notifier.rs`: domain types and human/JSON output.
-- `main.rs`: thin `clap` command line; `lib.rs` connects scanning.
+Read-only CLI and TUI that inspects syslog-style logs and flags suspicious activity
+with deterministic rules (currently SSH brute force by source IP and time window).
+It never executes commands, never uses `sudo`, and never modifies network or
+firewall state.
 
-## Security and use
+## What it does
 
-Version 1 only reads logs. Log contents are untrusted data and are never evaluated or sent to a shell. The future Ollama client will never execute commands; any future nftables action remains manually reviewed and applied.
+- `scan-log`: one-shot scan of the end of a log file. Reads at most `--max-bytes`
+  from the tail, parses `sshd` "Failed password" lines, and applies a deterministic
+  sliding-window rule per source IP.
+- `watch-log`: continuous polling of the file. Emits each new finding as one NDJSON
+  object per line, deduplicates in memory by `kind|source_ip`, and handles simple
+  rotation (length/inode change).
+- TUI (default): interactive view with a findings list, a detail panel and a
+  command bar. It is a thin layer on top of `scan_log`; `scan-log` and `watch-log`
+  remain available for scripts.
 
-## Terminal interface
+## Safety model
 
-Run `net-anomaly-sentinel` (or `cargo run`) to open the TUI, or specify a log and
-options with `net-anomaly-sentinel tui [PATH] --threshold 5 --window-sec 60`.
-Use `↑`/`↓` or `j`/`k` to select a finding, `e` to scan now, `r` to refresh,
-`Tab` to switch to the detail panel on narrow terminals, and `Esc` or `q` to exit.
-Enter command mode with `:` or `/`, type a command, and press Enter; Esc cancels.
-Commands are `scan [path] [--threshold N] [--window-sec S]`, `clear`, `help`,
-and `quit`. `scan` reads the selected path; `clear` only clears the visible list.
-The interface scans synchronously on its refresh interval; reads stay bounded by
-`--max-bytes`. Its compact one-line header falls back to plain text when it does
-not fit. The larger Bloody-style art is kept in [assets/banner.txt](assets/banner.txt)
-for this README and is not printed by `scan-log` or `watch-log`.
-The `scan-log` and `watch-log` commands remain available for scripts and terminal
-output.
+- Read-only: no command execution, no shell, no network, no `sudo`, no firewall
+  changes.
+- Log contents are untrusted data: they are parsed as text and never evaluated or
+  passed to a shell.
+- No LLM in the loop yet: a future Ollama client will only produce explanations
+  and suggestions; it will never execute commands. Any future nftables suggestion
+  remains validated and applied manually by the user.
+- Bounded reads: `--max-bytes` limits how much of the file is read on each scan.
+
+## Terminal interface (TUI)
+
+Run `net-anomaly-sentinel` (or `cargo run`) to open the TUI, or pass a path and
+options:
+
+```sh
+cargo run -- tui tests/fixtures/messages_sample.log --threshold 5 --window-sec 60
+```
+
+Keys:
+
+- `↑`/`↓` or `j`/`k`: move selection.
+- `e`: scan now.
+- `r`: refresh.
+- `Tab`: switch to the detail panel on narrow terminals.
+- `:` or `/`: enter command mode; `Enter` runs, `Esc` cancels.
+- `Esc` or `q`: exit and restore the terminal.
+
+Command bar:
+
+- `scan [path] [--threshold N] [--window-sec S]`
+- `clear` — clears the visible list (does not touch the file).
+- `help`
+- `quit`
+
+The TUI scans synchronously on its refresh interval; the compact one-line header
+falls back to plain text when it does not fit. The larger Bloody-style art is in
+assets/banner.txt for this README and is not printed by `scan-log` or `watch-log`.
+
+## CLI usage
+
+One-shot scan (human or JSON):
 
 ```sh
 cargo run -- scan-log /var/log/messages --threshold 5 --window-sec 60 --json
 ```
 
-Watch for changes and print each new finding as one NDJSON object per line:
+Continuous watch (NDJSON, one object per new finding):
 
 ```sh
 cargo run -- watch-log /var/log/messages --interval-sec 2 --threshold 5 --window-sec 60
 ```
 
-`watch-log` defaults to `/var/log/messages`, a two second interval, a threshold of
-5, a 60 second window, a 1 MiB tail, and unlimited iterations. Set
-`--iterations K` to stop after K polls; `--iterations 1` does not sleep. Findings
-are deduplicated in memory by kind and source IP for the life of the process, so
-increased attempt counts do not emit another line. Rotation handling checks only
-file length and inode. Ctrl+C is handled by the operating system; the CLI installs
-no custom signal handler.
+`watch-log` defaults: `/var/log/messages`, interval 2s, threshold 5, window 60s,
+tail 1 MiB, unlimited iterations. Use `--iterations K` to stop after K polls
+(`--iterations 1` does not sleep). Findings are deduplicated in memory for the life
+of the process; increased attempt counts do not emit another line. Rotation checks
+only length and inode. Ctrl+C is handled by the OS; the CLI installs no custom
+signal handler.
 
-Try it against the fixture with `cargo run -- watch-log
-tests/fixtures/messages_sample.log --iterations 1 --interval-sec 0 --threshold 5
---window-sec 60`.
+Try the fixture:
 
-## Roadmap
+```sh
+cargo run -- watch-log tests/fixtures/messages_sample.log --iterations 1 --interval-sec 0 --threshold 5 --window-sec 60
+```
 
-Add `ss` and `journalctl` collectors, an Ollama `ai_client`, validated nftables recommendations, and a Waybar notifier.
+## Architecture
 
-## CI
+- `collectors/log_file.rs`: bounded tail reading and manual `sshd` line parsing.
+- `rules/ssh_bruteforce.rs`: deterministic sliding-window rule.
+- `model.rs`: domain types (`Finding`, etc.).
+- `notifier.rs`: human and JSON output.
+- `watch.rs`: polling loop, dedup, rotation detection.
+- `tui.rs`: ratatui + crossterm interface and command bar.
+- `main.rs`: thin `clap` CLI; `lib.rs` connects scanning, watch and TUI.
 
-GitHub Actions runs on every push to `main`, on pull requests targeting `main`,
-and manually (`workflow_dispatch`). Each run executes:
+## Development
 
-- `cargo fmt -- --check`
-- `cargo clippy --locked --all-targets -- -D warnings`
-- `cargo test --locked`
+```text
+cargo check
+cargo fmt -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
 
-Results are available in the **Actions** tab.
+## Scope and roadmap
+
+Current scope: SSH brute force from `/var/log/messages` on Gentoo/OpenRC. `journalctl`
+is not used (OpenRC), and network capture (`ss`, `/proc/net`) is out of scope for
+now. Roadmap: `ss` and `/proc/net` collectors, optional Ollama client for
+explanations, validated nftables suggestions (never auto-applied), and a Waybar
+notifier.
+
+## License
+
+Apache-2.0. See LICENSE.
