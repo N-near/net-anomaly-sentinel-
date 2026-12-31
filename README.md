@@ -1,10 +1,7 @@
-# net-anomaly-sentinel
-
-<p align="center">
-  <img src="assets/mascot.png" alt="net-anomaly-sentinel mascot" width="96" />
-</p>
-
-<h1 align="center">net-anomaly-sentinel</h1>
+<h1 align="center">
+  <img src="assets/mascot.png" alt="net-anomaly-sentinel mascot" width="64" />
+  net-anomaly-sentinel
+</h1>
 
 ```text
 ███╗  █████╗ ███╗   ██╗ ██████╗ ███╗   ███╗ █████╗ ██╗  ██╗   ▄
