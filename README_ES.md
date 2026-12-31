@@ -123,4 +123,4 @@ sugerencias de nftables validadas (nunca autoaplicadas) y notificador Waybar.
 
 ## Licencia
 
-Apache-2.0. Ver LICENSE.
+MIT. Ver LICENSE.
