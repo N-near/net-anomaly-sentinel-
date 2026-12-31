@@ -13,6 +13,16 @@ A small, read-only CLI that scans the end of a classic syslog file for SSH passw
 
 Version 1 only reads logs. Log contents are untrusted data and are never evaluated or sent to a shell. The future Ollama client will never execute commands; any future nftables action remains manually reviewed and applied.
 
+## Terminal interface
+
+Run `net-anomaly-sentinel` (or `cargo run`) to open the TUI, or specify a log and
+options with `net-anomaly-sentinel tui [PATH] --threshold 5 --window-sec 60`.
+Use `↑`/`↓` or `j`/`k` to select a finding, `r` to refresh, `Tab` to switch to
+the detail panel on narrow terminals, and `Esc` or `q` to exit. The interface
+scans synchronously on its refresh interval; reads stay bounded by `--max-bytes`.
+The `scan-log` and `watch-log` commands remain available for scripts and terminal
+output.
+
 ```sh
 cargo run -- scan-log /var/log/messages --threshold 5 --window-sec 60 --json
 ```

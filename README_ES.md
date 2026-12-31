@@ -13,6 +13,16 @@ CLI pequeño y de solo lectura que analiza el final de un log syslog clásico y 
 
 La versión 1 solo lee logs. Su contenido es dato no confiable: nunca se evalúa ni se envía a un shell. El futuro cliente Ollama nunca ejecutará comandos; cualquier acción futura de nftables se revisará y aplicará manualmente.
 
+## Interfaz de terminal
+
+Ejecuta `net-anomaly-sentinel` (o `cargo run`) para abrir la TUI, o indica la
+ruta y opciones con `net-anomaly-sentinel tui [PATH] --threshold 5 --window-sec 60`.
+Usa `↑`/`↓` o `j`/`k` para seleccionar un hallazgo, `r` para refrescar, `Tab`
+para alternar al detalle en terminales estrechas y `Esc` o `q` para salir. La
+interfaz escanea de forma síncrona en cada intervalo; las lecturas están acotadas
+por `--max-bytes`. Los comandos `scan-log` y `watch-log` siguen disponibles para
+scripts y salida de terminal.
+
 ```sh
 cargo run -- scan-log /var/log/messages --threshold 5 --window-sec 60 --json
 ```

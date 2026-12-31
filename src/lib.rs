@@ -2,6 +2,7 @@ pub mod collectors;
 pub mod model;
 pub mod notifier;
 pub mod rules;
+pub mod tui;
 pub mod watch;
 
 use collectors::log_file::{parse_ssh_failed_line, read_tail, LogFileError};
