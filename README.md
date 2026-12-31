@@ -125,3 +125,7 @@ now. Roadmap: `ss` and `/proc/net` collectors, optional Ollama client for
 explanations, validated nftables suggestions (never auto-applied), and a Waybar
 notifier.
 
+## License
+
+MIT. See LICENSE.
+
