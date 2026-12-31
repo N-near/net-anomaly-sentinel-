@@ -25,6 +25,19 @@ enum Commands {
         #[arg(long, default_value_t = 1_048_576)]
         max_bytes: u64,
     },
+    WatchLog {
+        path: Option<PathBuf>,
+        #[arg(long, default_value_t = 2)]
+        interval_sec: u64,
+        #[arg(long, default_value_t = 5)]
+        threshold: usize,
+        #[arg(long, default_value_t = 60)]
+        window_sec: u64,
+        #[arg(long, default_value_t = 1_048_576)]
+        max_bytes: u64,
+        #[arg(long, default_value_t = 0)]
+        iterations: u64,
+    },
 }
 
 fn main() {
@@ -56,6 +69,27 @@ fn main() {
                     eprintln!("scan failed: {error}");
                     std::process::exit(1);
                 }
+            }
+        }
+        Commands::WatchLog {
+            path,
+            interval_sec,
+            threshold,
+            window_sec,
+            max_bytes,
+            iterations,
+        } => {
+            let path = path.unwrap_or_else(|| PathBuf::from("/var/log/messages"));
+            if let Err(error) = net_anomaly_sentinel::watch::watch_log(
+                &path,
+                interval_sec,
+                threshold,
+                window_sec,
+                max_bytes,
+                iterations,
+            ) {
+                eprintln!("watch failed: {error}");
+                std::process::exit(1);
             }
         }
     }

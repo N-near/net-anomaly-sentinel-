@@ -17,6 +17,24 @@ Version 1 only reads logs. Log contents are untrusted data and are never evaluat
 cargo run -- scan-log /var/log/messages --threshold 5 --window-sec 60 --json
 ```
 
+Watch for changes and print each new finding as one NDJSON object per line:
+
+```sh
+cargo run -- watch-log /var/log/messages --interval-sec 2 --threshold 5 --window-sec 60
+```
+
+`watch-log` defaults to `/var/log/messages`, a two second interval, a threshold of
+5, a 60 second window, a 1 MiB tail, and unlimited iterations. Set
+`--iterations K` to stop after K polls; `--iterations 1` does not sleep. Findings
+are deduplicated in memory by kind and source IP for the life of the process, so
+increased attempt counts do not emit another line. Rotation handling checks only
+file length and inode. Ctrl+C is handled by the operating system; the CLI installs
+no custom signal handler.
+
+Try it against the fixture with `cargo run -- watch-log
+tests/fixtures/messages_sample.log --iterations 1 --interval-sec 0 --threshold 5
+--window-sec 60`.
+
 ## Roadmap
 
 Add `ss` and `journalctl` collectors, an Ollama `ai_client`, validated nftables recommendations, and a Waybar notifier.

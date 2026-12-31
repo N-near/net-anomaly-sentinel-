@@ -10,7 +10,7 @@ pub struct SshFailedEvent {
     pub port: u16,
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Finding {
     pub kind: String,
     pub source_ip: IpAddr,
