@@ -17,11 +17,16 @@ La versión 1 solo lee logs. Su contenido es dato no confiable: nunca se evalúa
 
 Ejecuta `net-anomaly-sentinel` (o `cargo run`) para abrir la TUI, o indica la
 ruta y opciones con `net-anomaly-sentinel tui [PATH] --threshold 5 --window-sec 60`.
-Usa `↑`/`↓` o `j`/`k` para seleccionar un hallazgo, `r` para refrescar, `Tab`
-para alternar al detalle en terminales estrechas y `Esc` o `q` para salir. La
-interfaz escanea de forma síncrona en cada intervalo; las lecturas están acotadas
-por `--max-bytes`. Los comandos `scan-log` y `watch-log` siguen disponibles para
-scripts y salida de terminal.
+Usa `↑`/`↓` o `j`/`k` para seleccionar un hallazgo, `e` para escanear ahora, `r`
+para refrescar, `Tab` para alternar al detalle en terminales estrechas y `Esc` o
+`q` para salir. Pulsa `:` o `/` para entrar en la barra de comandos, escribe un
+comando y pulsa Enter; Esc cancela. Los comandos son `scan [ruta] [--threshold N]
+[--window-sec S]`, `clear`, `help` y `quit`. `scan` lee la ruta elegida; `clear`
+solo vacía la lista visible. La interfaz escanea de forma síncrona en cada
+intervalo y limita las lecturas con `--max-bytes`. El encabezado compacto de una
+línea usa texto simple cuando no cabe. El arte grande inspirado en Bloody está en
+[assets/banner.txt](assets/banner.txt) para este README y no se imprime con
+`scan-log` ni `watch-log`. Ambos subcomandos siguen disponibles para scripts.
 
 ```sh
 cargo run -- scan-log /var/log/messages --threshold 5 --window-sec 60 --json

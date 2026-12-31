@@ -20,6 +20,77 @@ const BACKGROUND: Color = Color::Rgb(5, 15, 24);
 const CYAN: Color = Color::Rgb(58, 220, 220);
 const ACCENT: Color = Color::Rgb(255, 180, 75);
 const WHITE: Color = Color::Rgb(235, 245, 250);
+const SMALL_FIGLET: &str = "N-ANOMALY-S";
+const SIMPLE_BANNER: &str = "NET-ANOMALY-SENTINEL";
+
+/// Selects the compact one-line header for the available width.
+///
+/// The compact figlet label is used only when it fits; narrow or zero-width areas
+/// receive the plain application title.
+pub fn header_line(width: u16) -> String {
+    if width >= SMALL_FIGLET.chars().count() as u16 {
+        SMALL_FIGLET.to_owned()
+    } else {
+        SIMPLE_BANNER.to_owned()
+    }
+}
+
+/// Commands accepted by the TUI command bar.
+#[derive(Debug, PartialEq, Eq)]
+enum TuiCommand {
+    Scan {
+        path: Option<PathBuf>,
+        threshold: Option<usize>,
+        window_sec: Option<u64>,
+    },
+    Clear,
+    Help,
+    Quit,
+}
+
+fn parse_command(input: &str) -> Result<TuiCommand, String> {
+    let mut words = input.split_whitespace();
+    let command = words.next().ok_or_else(|| "Comando vacío".to_owned())?;
+    match command {
+        "clear" if words.next().is_none() => Ok(TuiCommand::Clear),
+        "help" if words.next().is_none() => Ok(TuiCommand::Help),
+        "quit" if words.next().is_none() => Ok(TuiCommand::Quit),
+        "scan" => {
+            let mut path = None;
+            let mut threshold = None;
+            let mut window_sec = None;
+            while let Some(word) = words.next() {
+                match word {
+                    "--threshold" => {
+                        let value = words
+                            .next()
+                            .ok_or_else(|| "Falta N en --threshold".to_owned())?;
+                        threshold =
+                            Some(value.parse().map_err(|_| "Threshold inválido".to_owned())?);
+                    }
+                    "--window-sec" => {
+                        let value = words
+                            .next()
+                            .ok_or_else(|| "Falta S en --window-sec".to_owned())?;
+                        window_sec = Some(value.parse().map_err(|_| "Window inválido".to_owned())?);
+                    }
+                    value if value.starts_with('-') => {
+                        return Err(format!("Opción desconocida: {value}"));
+                    }
+                    value if path.is_none() => path = Some(PathBuf::from(value)),
+                    _ => return Err("scan acepta una sola ruta".to_owned()),
+                }
+            }
+            Ok(TuiCommand::Scan {
+                path,
+                threshold,
+                window_sec,
+            })
+        }
+        "clear" | "help" | "quit" => Err("El comando no acepta argumentos".to_owned()),
+        _ => Err(format!("Comando desconocido: {command}")),
+    }
+}
 
 /// Holds the findings and selection state shown by the terminal interface.
 pub struct TuiState {
@@ -28,7 +99,10 @@ pub struct TuiState {
     selected: usize,
     last_update: Option<String>,
     error: Option<String>,
+    message: Option<String>,
     detail_only: bool,
+    command_mode: bool,
+    command_input: String,
 }
 
 impl TuiState {
@@ -40,7 +114,10 @@ impl TuiState {
             selected: 0,
             last_update: None,
             error: None,
+            message: None,
             detail_only: false,
+            command_mode: false,
+            command_input: String::new(),
         }
     }
 
@@ -75,13 +152,72 @@ impl TuiState {
     /// The scan is synchronous and bounded by `max_bytes`, so each refresh has
     /// predictable input size and does not require a worker thread.
     pub fn refresh(&mut self, threshold: usize, window_sec: u64, max_bytes: u64) {
+        self.scan("Refresco completado", threshold, window_sec, max_bytes);
+    }
+
+    fn scan(&mut self, success_message: &str, threshold: usize, window_sec: u64, max_bytes: u64) {
         match crate::scan_log(&self.path, threshold, window_sec, max_bytes) {
             Ok(findings) => {
                 self.update_findings(findings);
                 self.last_update =
                     Some(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string());
+                self.message = Some(success_message.to_owned());
             }
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => {
+                self.error = Some(error.to_string());
+                self.message = Some("Error de escaneo".to_owned());
+            }
+        }
+    }
+
+    fn enter_command_mode(&mut self) {
+        self.command_mode = true;
+        self.command_input.clear();
+    }
+
+    fn cancel_command_mode(&mut self) {
+        self.command_mode = false;
+        self.command_input.clear();
+    }
+
+    fn execute_input(&mut self, threshold: usize, window_sec: u64, max_bytes: u64) -> bool {
+        let parsed = parse_command(&self.command_input);
+        self.cancel_command_mode();
+        match parsed {
+            Ok(TuiCommand::Scan {
+                path,
+                threshold: command_threshold,
+                window_sec: command_window,
+            }) => {
+                if let Some(path) = path {
+                    self.path = path;
+                }
+                self.scan(
+                    "Escaneo completado",
+                    command_threshold.unwrap_or(threshold),
+                    command_window.unwrap_or(window_sec),
+                    max_bytes,
+                );
+                false
+            }
+            Ok(TuiCommand::Clear) => {
+                self.update_findings(Vec::new());
+                self.message = Some("Lista limpiada".to_owned());
+                false
+            }
+            Ok(TuiCommand::Help) => {
+                self.message = Some(
+                    "Comandos: scan [path] [--threshold N] [--window-sec S] · clear · help · quit"
+                        .to_owned(),
+                );
+                false
+            }
+            Ok(TuiCommand::Quit) => true,
+            Err(error) => {
+                self.error = None;
+                self.message = Some(error);
+                false
+            }
         }
     }
 }
@@ -109,12 +245,34 @@ pub fn run(
         if event::poll(Duration::from_millis(50))? {
             if let Event::Key(key) = event::read()? {
                 if key.kind == KeyEventKind::Press {
+                    if state.command_mode {
+                        match key.code {
+                            KeyCode::Esc => state.cancel_command_mode(),
+                            KeyCode::Enter => {
+                                if state.execute_input(threshold, window_sec, max_bytes) {
+                                    return Ok(());
+                                }
+                                last_refresh = Instant::now();
+                            }
+                            KeyCode::Backspace => {
+                                state.command_input.pop();
+                            }
+                            KeyCode::Char(character) => state.command_input.push(character),
+                            _ => {}
+                        }
+                        continue;
+                    }
                     match key.code {
                         KeyCode::Esc | KeyCode::Char('q') => return Ok(()),
+                        KeyCode::Char(':') | KeyCode::Char('/') => state.enter_command_mode(),
                         KeyCode::Up | KeyCode::Char('k') => state.move_selection(-1),
                         KeyCode::Down | KeyCode::Char('j') => state.move_selection(1),
                         KeyCode::Char('r') => {
                             state.refresh(threshold, window_sec, max_bytes);
+                            last_refresh = Instant::now();
+                        }
+                        KeyCode::Char('e') => {
+                            state.scan("Escaneo completado", threshold, window_sec, max_bytes);
                             last_refresh = Instant::now();
                         }
                         KeyCode::Tab => state.detail_only = !state.detail_only,
@@ -140,17 +298,21 @@ fn draw(frame: &mut Frame<'_>, state: &TuiState) {
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(3),
-            Constraint::Min(5),
+            Constraint::Min(3),
+            Constraint::Length(1),
             Constraint::Length(3),
         ])
         .split(area);
-    let title = Paragraph::new("NET-ANOMALY-SENTINEL")
-        .style(Style::default().fg(CYAN).add_modifier(Modifier::BOLD))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(CYAN)),
-        );
+    let title = Paragraph::new(truncate_text(
+        &header_line(sections[0].width.saturating_sub(2)),
+        sections[0].width.saturating_sub(2),
+    ))
+    .style(Style::default().fg(CYAN).add_modifier(Modifier::BOLD))
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(CYAN)),
+    );
     frame.render_widget(title, sections[0]);
 
     let body = if area.width >= 100 && !state.detail_only {
@@ -184,21 +346,52 @@ fn draw(frame: &mut Frame<'_>, state: &TuiState) {
         .map(|error| format!(" | Error: {error}"))
         .unwrap_or_default();
     let status = format!(
-        "Ruta: {} | Actualizado: {} | Findings: {}{} | ↑/↓ j/k mover · Tab detalle · r refrescar · q/Esc salir",
+        "{} | {} | {} findings | {}{}",
         state.path.display(),
         state.last_update.as_deref().unwrap_or("pendiente"),
         state.findings.len(),
+        state.message.as_deref().unwrap_or("En espera"),
         error_status
     );
-    let footer = Paragraph::new(status)
-        .style(Style::default().fg(if state.error.is_some() { ACCENT } else { WHITE }))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(CYAN)),
-        )
-        .wrap(Wrap { trim: true });
+    let footer = Paragraph::new(truncate_text(&status, sections[2].width))
+        .style(Style::default().fg(if state.error.is_some() { ACCENT } else { WHITE }));
     frame.render_widget(footer, sections[2]);
+
+    let command_line = if state.command_mode {
+        format!("sentinel> {}", state.command_input)
+    } else {
+        "sentinel> : comando · e escanea · r refresca · ↑/↓ mueve · q sale".to_owned()
+    };
+    let command_bar = Paragraph::new(truncate_text(
+        &command_line,
+        sections[3].width.saturating_sub(2),
+    ))
+    .style(Style::default().fg(CYAN).bg(BACKGROUND))
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(CYAN)),
+    );
+    frame.render_widget(command_bar, sections[3]);
+}
+
+fn truncate_text(text: &str, width: u16) -> String {
+    let width = usize::from(width);
+    let characters = text.chars().collect::<Vec<_>>();
+    if characters.len() <= width {
+        return text.to_owned();
+    }
+    if width == 0 {
+        return String::new();
+    }
+    if width == 1 {
+        return "…".to_owned();
+    }
+    characters
+        .into_iter()
+        .take(width - 1)
+        .chain(std::iter::once('…'))
+        .collect()
 }
 
 fn render_list(frame: &mut Frame<'_>, area: ratatui::layout::Rect, state: &TuiState) {
@@ -206,16 +399,14 @@ fn render_list(frame: &mut Frame<'_>, area: ratatui::layout::Rect, state: &TuiSt
         .findings
         .iter()
         .map(|finding| {
-            ListItem::new(Line::from(vec![
-                Span::styled(&finding.kind, Style::default().fg(ACCENT)),
-                Span::raw(format!(
-                    "  {}  {} intentos / {}s",
-                    finding.source_ip, finding.attempts, finding.window_sec
-                )),
-            ]))
+            ListItem::new(Line::from(vec![Span::raw(format!(
+                "{}  {}  {} intentos / {}s",
+                finding.kind, finding.source_ip, finding.attempts, finding.window_sec
+            ))]))
         })
         .collect::<Vec<_>>();
     let list = List::new(rows)
+        .style(Style::default().fg(WHITE).bg(BACKGROUND))
         .block(
             Block::default()
                 .title("Hallazgos")
@@ -224,8 +415,8 @@ fn render_list(frame: &mut Frame<'_>, area: ratatui::layout::Rect, state: &TuiSt
         )
         .highlight_style(
             Style::default()
-                .fg(BACKGROUND)
-                .bg(CYAN)
+                .fg(WHITE)
+                .bg(Color::Rgb(0, 70, 78))
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("› ");
@@ -253,7 +444,7 @@ fn render_detail(frame: &mut Frame<'_>, area: ratatui::layout::Rect, finding: Op
         },
     );
     let detail = Paragraph::new(content)
-        .style(Style::default().fg(WHITE))
+        .style(Style::default().fg(WHITE).bg(BACKGROUND))
         .block(
             Block::default()
                 .title("Detalle")
@@ -349,6 +540,89 @@ mod tests {
             TuiState::new(Path::new("/definitely/missing/net-anomaly-sentinel.log").to_path_buf());
         state.refresh(5, 60, 1024);
         assert!(state.error.is_some());
+        assert_eq!(state.message.as_deref(), Some("Error de escaneo"));
         assert!(state.findings.is_empty());
+    }
+
+    #[test]
+    fn explicit_scan_updates_findings_and_completion_status() {
+        let mut state = TuiState::new(PathBuf::from("tests/fixtures/messages_sample.log"));
+        state.scan("Escaneo completado", 5, 60, 1_048_576);
+        assert_eq!(state.findings.len(), 1);
+        assert_eq!(state.message.as_deref(), Some("Escaneo completado"));
+        assert!(state.error.is_none());
+    }
+
+    #[test]
+    fn banner_uses_stylized_line_when_it_fits() {
+        assert_eq!(header_line(80), SMALL_FIGLET);
+    }
+
+    #[test]
+    fn banner_falls_back_for_narrow_and_zero_width_areas() {
+        assert_eq!(header_line(10), SIMPLE_BANNER);
+        assert_eq!(header_line(0), SIMPLE_BANNER);
+    }
+
+    #[test]
+    fn command_mode_can_be_entered_and_cancelled() {
+        let mut state = TuiState::new(PathBuf::from("fixture"));
+        state.enter_command_mode();
+        state.command_input.push_str("help");
+        state.cancel_command_mode();
+        assert!(!state.command_mode);
+        assert!(state.command_input.is_empty());
+    }
+
+    #[test]
+    fn parses_all_supported_commands() {
+        assert_eq!(parse_command("clear"), Ok(TuiCommand::Clear));
+        assert_eq!(parse_command("help"), Ok(TuiCommand::Help));
+        assert_eq!(parse_command("quit"), Ok(TuiCommand::Quit));
+        assert_eq!(
+            parse_command("scan tests/fixtures/messages_sample.log --threshold 7 --window-sec 30"),
+            Ok(TuiCommand::Scan {
+                path: Some(PathBuf::from("tests/fixtures/messages_sample.log")),
+                threshold: Some(7),
+                window_sec: Some(30),
+            })
+        );
+    }
+
+    #[test]
+    fn command_execution_scans_clears_shows_help_and_quits() {
+        let mut state = TuiState::new(PathBuf::from("unused"));
+        state.enter_command_mode();
+        state.command_input = "scan tests/fixtures/messages_sample.log".to_owned();
+        assert!(!state.execute_input(5, 60, 1_048_576));
+        assert_eq!(state.findings.len(), 1);
+        assert_eq!(state.message.as_deref(), Some("Escaneo completado"));
+
+        state.enter_command_mode();
+        state.command_input = "help".to_owned();
+        assert!(!state.execute_input(5, 60, 1_048_576));
+        assert!(state
+            .message
+            .as_deref()
+            .is_some_and(|message| message.contains("scan")));
+
+        state.enter_command_mode();
+        state.command_input = "clear".to_owned();
+        assert!(!state.execute_input(5, 60, 1_048_576));
+        assert!(state.findings.is_empty());
+
+        state.enter_command_mode();
+        state.command_input = "quit".to_owned();
+        assert!(state.execute_input(5, 60, 1_048_576));
+    }
+
+    #[test]
+    fn scan_command_reports_missing_file_error_without_panicking() {
+        let mut state = TuiState::new(PathBuf::from("unused"));
+        state.enter_command_mode();
+        state.command_input = "scan /definitely/missing/net-anomaly-sentinel.log".to_owned();
+        assert!(!state.execute_input(5, 60, 1024));
+        assert!(state.error.is_some());
+        assert_eq!(state.message.as_deref(), Some("Error de escaneo"));
     }
 }

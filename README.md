@@ -17,9 +17,15 @@ Version 1 only reads logs. Log contents are untrusted data and are never evaluat
 
 Run `net-anomaly-sentinel` (or `cargo run`) to open the TUI, or specify a log and
 options with `net-anomaly-sentinel tui [PATH] --threshold 5 --window-sec 60`.
-Use `↑`/`↓` or `j`/`k` to select a finding, `r` to refresh, `Tab` to switch to
-the detail panel on narrow terminals, and `Esc` or `q` to exit. The interface
-scans synchronously on its refresh interval; reads stay bounded by `--max-bytes`.
+Use `↑`/`↓` or `j`/`k` to select a finding, `e` to scan now, `r` to refresh,
+`Tab` to switch to the detail panel on narrow terminals, and `Esc` or `q` to exit.
+Enter command mode with `:` or `/`, type a command, and press Enter; Esc cancels.
+Commands are `scan [path] [--threshold N] [--window-sec S]`, `clear`, `help`,
+and `quit`. `scan` reads the selected path; `clear` only clears the visible list.
+The interface scans synchronously on its refresh interval; reads stay bounded by
+`--max-bytes`. Its compact one-line header falls back to plain text when it does
+not fit. The larger Bloody-style art is kept in [assets/banner.txt](assets/banner.txt)
+for this README and is not printed by `scan-log` or `watch-log`.
 The `scan-log` and `watch-log` commands remain available for scripts and terminal
 output.
 
