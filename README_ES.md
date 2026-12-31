@@ -1,6 +1,10 @@
 # net-anomaly-sentinel
 
-![mascota de net-anomaly-sentinel](assets/mascot.png)
+<p align="center">
+  <img src="assets/mascot.png" alt="net-anomaly-sentinel mascot" width="96" />
+</p>
+
+<h1 align="center">net-anomaly-sentinel</h1>
 
 ```text
 ███╗  █████╗ ███╗   ██╗ ██████╗ ███╗   ███╗ █████╗ ██╗  ██╗   ▄
