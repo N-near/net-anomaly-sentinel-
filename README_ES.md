@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/mascot.png" alt="net-anomaly-sentinel mascot" width="64" />
+  <img src="assets/mascot.png" alt="net-anomaly-sentinel mascot" width="112" />
   net-anomaly-sentinel
 </h1>
 
