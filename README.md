@@ -1,7 +1,9 @@
-<h1 align="center">
-  <img src="assets/mascot.png" alt="net-anomaly-sentinel mascot" width="112" />
-  net-anomaly-sentinel
-</h1>
+<table>
+  <tr>
+    <td><img src="assets/mascot.png" alt="mascot" width="96" /></td>
+    <td><h1>net-anomaly-sentinel</h1></td>
+  </tr>
+</table>
 
 ```text
 ███╗  █████╗ ███╗   ██╗ ██████╗ ███╗   ███╗ █████╗ ██╗  ██╗   ▄
